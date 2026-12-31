@@ -1,0 +1,34 @@
+#include "map.hpp"
+#include <fstream>
+#include <iterator>
+#include <iconv.h>
+std::string sjisText(const u8*p,u32 n){iconv_t c=iconv_open("UTF-8","SHIFT_JIS");std::vector<char> o(n*4+4);char*i=(char*)p,*q=o.data();size_t a=n,b=o.size();size_t r=iconv(c,&i,&a,&q,&b);iconv_close(c);return r==(size_t)-1?fmt("(%u bytes)",n):std::string(o.data(),q-o.data());}
+
+static std::string q(std::string s){std::string o="\"";for(char c:s){if(c=='"')o+='"';if(c=='\n'||c=='\r')c=' ';o+=c;}return o+"\"";}
+struct Mo{std::string n;Rel r;Index x;SecMap m;};
+int main(int c,char**v){ std::string out=v[1]; std::vector<std::unique_ptr<Mo>> M; std::map<u32,Mo*> by; XRefs xr; const std::string BOM="\xEF\xBB\xBF";
+ for(int i=2;i<c;i++){std::ifstream f(v[i],std::ios::binary);Bytes d((std::istreambuf_iterator<char>(f)),{});auto m=std::make_unique<Mo>();m->n=v[i];m->n=m->n.substr(m->n.rfind('/')+1);m->n.resize(m->n.size()-4);if(!m->r.parse(d).empty())continue;collect(m->r,xr);by[m->r.id()]=m.get();M.push_back(std::move(m));}
+ auto bld=[&](Mo&m){m.x.build(m.r,&xr[m.r.id()]);m.m.build(m.x,m.r);};
+ for(auto&m:M)bld(*m);
+ extName()=[&](u32 md,int s,u32 a)->std::string{auto i=by.find(md);if(i==by.end())return "";auto n=i->second->x.names.find(Index::K(s,a));return n==i->second->x.names.end()?"":i->second->n+":"+n->second;};
+ for(auto&m:M)bld(*m);
+ auto open=[&](std::string n){auto f=std::make_unique<std::ofstream>(out+"/"+n,std::ios::binary);*f<<BOM;return f;};
+ auto mc=open("All modules.csv"),sc=open("All sections.csv"),fc=open("All functions.csv"),cc=open("All classes.csv"),lc=open("Links between modules.csv"),dc=open("main.dol functions used.csv"),st=open("All text.csv");
+ *mc<<"Module,ID,File size,Code bytes,Data bytes,Zeroed memory,Functions,Classes,Text strings,Links to itself,Links to sora_melee,Links to main.dol,Links to other modules,Links coming in\n";*sc<<"Module,ID,Section,Contents,File offset,Size,Items,Unidentified bytes,Guessed bytes,What it holds\n";*fc<<"Module,Location,Size,Kind,Name,Description,Uses in this module,Uses in other modules\n";*cc<<"Module,Class,Inherits from,Type information at,Largest vtable at,Virtual functions\n";*lc<<"From,To,Links,Different targets\n";*dc<<"Address,Name,Links,Modules that use it\n";*st<<"Module,Location,Kind,Text\n";
+ std::map<u32,std::pair<int,std::set<u32>>> dol; std::map<std::string,uint64_t> B;uint64_t tot=0,ub=0,gb=0;size_t nf=0,ncl=0,nfn=0,named=0,ext=0,extn=0;std::set<std::string> uc; int bad=0; std::vector<std::pair<u32,std::string>> uk;
+ for(auto&mp:M){auto&m=*mp;auto&x=m.x;size_t p=0;u32 code=0,data=0;
+  for(int s=0;s<(int)x.S.size();s++)if(x.S[s].size){auto&S=x.S[s];if(S.exec)code+=S.size;else if(!S.bss)data+=S.size;u32 o=0,cnt=0,u=0,g=0;for(;p<m.m.it.size()&&m.m.it[p].sec==s;p++){auto&t=m.m.it[p];if(t.off!=o)bad++;o=t.off+t.size;cnt++;if(!S.bss){tot+=t.size;B[t.basis]+=t.size;}if(!t.kind.compare(0,12,"Unidentified")){u+=t.size;uk.push_back({t.size,m.n+fmt(" %d+%X ",s,t.off)+t.detail});}else if(t.basis.find("guess")!=std::string::npos)g+=t.size;
+     if(!t.kind.compare(0,6,"String"))*st<<m.n<<fmt(",%d+0x%X,",s,t.off)<<t.kind.substr(0,6)+(t.kind.size()>6?t.kind.substr(6):"")<<""<<","<<q(t.detail)<<"\n";
+     if(S.exec&&t.kind!="Padding"&&t.kind!="Unidentified"){auto a=x.to.find(Index::K(s,t.off));auto b=x.ext.find(Index::K(s,t.off));*fc<<m.n<<fmt(",%d+0x%X,%u,",s,t.off,t.size)<<t.kind<<","<<q(t.name)<<","<<q(t.detail)<<fmt(",%u,%d\n",a==x.to.end()?0:(u32)a->second.size(),b==x.ext.end()?0:b->second);nfn++;named+=t.name.compare(0,4,"sub_")!=0;}}
+    if(o!=S.size)bad++;ub+=u;gb+=g;*sc<<q(m.n)<<fmt(",%u,%d,",m.r.id(),s)<<S.kind<<","<<(S.bss?"":fmt("0x%X",S.off))<<fmt(",%u,%u,%u,%u,",S.size,cnt,u,g)<<q(m.m.summary(s))<<"\n";}
+  std::map<uint64_t,std::pair<int,u32>> vt;for(auto&k:x.cls){auto&e=vt[Index::K(k.sec,k.rtti)];if(k.methods>e.first)e={k.methods,k.vtab};}
+  for(auto&k:m.m.classes){auto e=vt.find(Index::K(k.sec,k.off));*cc<<m.n<<","<<q(k.name)<<","<<q(k.bases)<<fmt(",%d+0x%X,",k.sec,k.off);if(e!=vt.end())*cc<<fmt("%d+0x%X,%d",k.sec,e->second.second,e->second.first);else *cc<<",";*cc<<"\n";uc.insert(k.name);ncl++;}
+  size_t self=0,mel=0,dl=0,oth=0;for(auto&i:m.r.imp){std::set<std::pair<int,u32>> T;for(auto&r:i.r){T.insert({r.tsec,r.addend});if(!i.module){dol[r.addend].first++;dol[r.addend].second.insert(m.r.id());}else if(i.module!=m.r.id()){ext++;extn+=!extName()(i.module,r.tsec,r.addend).empty();}}(i.module==m.r.id()?self:i.module==0?dl:i.module==27?mel:oth)+=i.r.size();*lc<<m.n<<","<<(i.module?by.count(i.module)?by[i.module]->n:"?":"main.dol")<<","<<i.r.size()<<","<<T.size()<<"\n";}
+  *mc<<m.n<<fmt(",%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",m.r.id(),(u32)m.r.build().size(),code,data,m.r.h(H_BSS),(u32)x.fn.size(),(u32)m.m.classes.size(),(u32)x.str.size(),(u32)self,(u32)mel,(u32)dl,(u32)oth,(u32)xr[m.r.id()].size());
+  std::ofstream(out+"/Section maps/"+m.n+".map.txt",std::ios::binary)<<BOM<<m.m.text(m.n+".rel section map");
+  std::ofstream a(out+"/Disassembly/"+m.n+".asm.txt",std::ios::binary);a<<BOM<<m.n<<".rel  module ID "<<m.r.id()<<"\r\n";
+  for(auto&t:m.m.it){if(!x.S[t.sec].exec)continue;if(t.kind=="Padding"){a<<"\r\n"<<fmt("; %u bytes of padding at 0x%X\r\n",t.size,t.off);continue;}auto e=x.ext.find(Index::K(t.sec,t.off));auto l=x.to.find(Index::K(t.sec,t.off));a<<"\r\n; "<<t.detail<<fmt("; used %u times here",l==x.to.end()?0:(u32)l->second.size())<<(e==x.ext.end()?"":fmt(", %d in other modules",e->second))<<"\r\n"<<t.name<<":\r\n";
+   for(u32 o=t.off;o+4<=t.off+t.size;o+=4){u32 md=0,w=x.w(t.sec,o),tt;auto r=x.relInsn(t.sec,o,&md);std::string L,N;if(r){L=m.m.linkOrName(md,r->tsec,r->addend);if(r->type==R_HA)L="hi("+L+")";else if(r->type==R_LO){L="lo("+L+")";if(md==m.r.id()){auto z=x.strAt.find(Index::K(r->tsec,r->addend));if(z!=x.strAt.end())N="\""+x.str[z->second].s.substr(0,60)+"\"";else if(x.has(r->tsec,r->addend)&&!x.rel(r->tsec,r->addend)&&((w>>26)==48))N="= "+SecMap::fl(x.w(r->tsec,r->addend));}}}else if(x.branch(t.sec,o,tt)&&(w>>26)==18){auto z=x.names.find(Index::K(t.sec,tt));if(z!=x.names.end())L=z->second;}
+     for(char&ch:N)if(ch=='\n')ch=' ';a<<fmt("%8X  %08X  ",o,w)<<ppc::disasm(w,o,L)<<(N.empty()?"":"    ; "+N)<<"\r\n";}} }
+ for(auto&d:dol){std::string n=dolName(d.first);*dc<<fmt("0x%08X,",d.first)<<n<<fmt(",%d,%u\n",d.second.first,(u32)d.second.second.size());}
+ printf("modules %zu functions %zu named %zu classes %zu unique %zu dol %zu ext links %zu named %zu bad %d\nbytes %llu unident %llu guessed %llu\n",M.size(),nfn,named,ncl,uc.size(),dol.size(),ext,extn,bad,(unsigned long long)tot,(unsigned long long)ub,(unsigned long long)gb);for(auto&b:B)printf("  %-32s %llu\n",b.first.c_str(),(unsigned long long)b.second);std::sort(uk.rbegin(),uk.rend());for(int i=0;i<12&&i<(int)uk.size();i++)printf("%u %s\n",uk[i].first,uk[i].second.c_str()); }
