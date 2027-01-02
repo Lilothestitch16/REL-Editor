@@ -1,8 +1,8 @@
-# REL Editor 1.2
+# REL Editor 1.8
 
 A Windows program for viewing and editing Wii `.rel` modules (REL version 3), such as the ones used by Super Smash Bros. Brawl.
 
-It shows a module's code, data, text, classes and links, lets you change them, and saves a working `.rel`.
+It shows a module's code, data, text, classes and links, lets you change them, and saves a working `.rel`. It also shows the 3D models and textures inside Brawl `.pac` and `.pcs` files.
 
 ## What's in this folder
 
@@ -22,6 +22,95 @@ It shows a module's code, data, text, classes and links, lets you change them, a
 The first time you save over a file, the original is kept next to it as `.bak`.
 
 Opening the whole folder is better than opening one file: the editor can then name functions in other modules and follow links into them.
+
+## Model viewer
+
+Open a `.pac`, `.pcs` or `.brres` file the same way as a module. It opens in its own window, so you can keep a module open beside it. The viewer only shows files. It never changes them.
+
+| To do this | Do this |
+|---|---|
+| Turn the model | Drag |
+| Move the view | Right-drag, or Shift and drag |
+| Zoom | Mouse wheel |
+| See one model alone | Click its name |
+| See several together | Tick their boxes, or press **Show all models** |
+| Hide part of a model | Open the model, then **Objects**, and untick the part |
+| Find a part | Click an object. It gets an orange outline |
+| See where a bone is | Open **Bones** and click one. Its position, rotation and scale are listed below |
+| See every bone with its name | Tick **Bones** |
+| See a texture | Open **Texture Data**, then **Textures**, and click one |
+
+### Load a module in the viewer
+
+Press **Load .rel...** or drop a `.rel` on the viewer to load a module next to the `.pac`. It appears at the top of the list and is also open in the editor window.
+
+| Group | What it shows |
+|---|---|
+| Models it names | Names in the module that match a model in the file |
+| Bones it names | Names that match a bone |
+| Animations it names | Names that match an animation |
+| Other text | Text with no match in the file |
+| Functions | Every function, with the names it uses |
+
+- Click a name to see that model or bone in 3D, where the text is, and which code uses it.
+- Double-click a name or function to open it in the editor.
+- Click a model or bone in the `.pac` to see where the module uses its name.
+- Edits you make in the editor show up here when you return to the viewer.
+
+Models that the module picks by number instead of by name aren't matched.
+
+### Run a module in the viewer
+
+With a stage `.pac` and its `.rel` loaded, press **Run module**. The viewer runs the module's real code at 60 frames a second and shows what it does: moving platforms, hazards, background characters, animations and fades.
+
+| Control | What it does |
+|---|---|
+| Run module / Pause / Continue | Start, pause and carry on |
+| Step | Move on one frame while paused |
+| Stop | Go back to the still models |
+| 5x speed | Fast forward |
+| Hazards off | Turns on Project+'s hazard switch. Only modules made to check it will react |
+
+The box at the bottom left shows the frame number, which animations are playing and at what frame, and the latest sounds and effects. Unsaved edits are used too, so you can test a change before saving it.
+
+- Stage modules need `sora_melee.rel` from the same module folder. If it isn't next to your module, the viewer asks for it once.
+- Only stage modules (`st_....rel`) can run. Fighter and menu modules can't.
+- For stages with several versions, such as `STGTENGAN_1.PAC`, the number at the end of the name picks the version, so keep the original file names.
+- Stages that read the clock, such as Smashville, use your PC's time.
+- Every stage module was run for 40 seconds of game time (English `.pac` files where there are several languages). Stage Builder (`STGEDIT`) shows nothing, because it waits for a saved stage. `STGEMBLEM_..` and `STGSTARFOX_..` hold only parts of a stage, so they show only those parts.
+- There are no players, collisions, sounds or particle effects. Anything that waits for a player won't happen.
+- The viewer stands in for the rest of the game, so some details may be missing. Always do the final check in Dolphin.
+
+### Play one animation
+
+Open **Bone animations** under a model and click one. Use **Pause**, **Continue** and **Stop** as above.
+
+### Stage lighting
+
+Press **Lighting...** to choose the light:
+
+- **Viewer light**: a plain light beside the camera.
+- **Stage lighting**: the SCN0 lighting inside the open file. Stages use this by default. While a module runs, the viewer follows the lighting the module chooses.
+- **Load lighting from a file**: take the lighting from a `.scn0`, `.brres`, `.pac` or `.pcs` file, for example to see a fighter in a stage's light.
+- **Fog** (toolbar): shows the stage's fog and jumps to it in the list. It's off at first because fog hides things when you zoom out.
+
+### Fog
+
+Each lighting scene in the list (**Scene Data > Scenes**) has a **Fogs** branch. Click a fog to see it on the models that use it.
+
+- The details box gives its number, type, start, end, colour and which models use it.
+- The bar at the bottom left of the view shows how thick the fog gets from start to end. These are distances from the camera, so zoom to see it change.
+- Fogs that change over time play by themselves.
+- If no model in the file uses a fog, such as Pokemon Trainer's, it's shown on everything as a preview.
+- You can open a `.scn0` file by itself, or load one with **Lighting...** to see its fogs on the open stage.
+
+Click an entry under **Scene Data** to see its lights and colours.
+
+Good to know:
+
+- Texture swap animations and shape animations aren't shown.
+- Fighters carry several versions of some parts, such as the hurt face and the yellow Final Smash eyes. Those start unticked.
+- Effects (`EFLS`, `REFF`, `REFT`) are listed but not drawn.
 
 ## Offsets
 
@@ -130,7 +219,7 @@ cd source
 sh build.sh
 ```
 
-This creates `REL Editor.exe` in the `source` folder. The program is statically linked and uses no other libraries.
+This creates `REL Editor.exe` in the `source` folder. The program is statically linked. The model viewer uses the OpenGL that comes with Windows.
 
 ### Source files
 
@@ -141,6 +230,12 @@ This creates `REL Editor.exe` in the `source` folder. The program is statically 
 | `ppc.hpp` | PowerPC assembler and disassembler, including Wii paired singles |
 | `map.hpp` | Works out what each part of a section is, and names it |
 | `maptool.cpp` | Command-line tool that exports maps and disassembly for many modules |
+| `brawl.hpp` | Reads `.pac`, `.pcs` and `.brres` files, models and textures |
+| `pacview.hpp` | The model viewer window |
+| `anim.hpp`, `scene.hpp` | Animations and stage lighting |
+| `wii.hpp` | The Wii processor and module loader |
+| `game.hpp` | Stand-ins for the parts of the game a stage module uses |
+| `pactest.cpp` | Command-line check for `brawl.hpp` |
 | `test.cpp` | Command-line test of the engine |
 | `app.rc`, `app.ico`, `app.manifest` | Icon, version details and Windows settings |
 | `build.sh` | Builds the program |
